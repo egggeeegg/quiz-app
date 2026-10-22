@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0] - 2026-10-22
 
 ### Added
 
@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Database migrations are versioned (`schema_migrations`) and take a one-off backup before applying.
 - `questions` gained `bank_id`, `external_id`, `status`, `content_hash`, `analysis` and `updated_at`.
+
+### Fixed
+
+- Editing or importing questions while an exam was in progress could change that exam's grading. Sessions now grade against a snapshot taken at generation time.
+- Replacing a bank no longer deletes question rows, so historical answers and mistakes keep their references.
+- Import rollback aborts with a conflict list when a question was modified or referenced after the import, instead of silently corrupting history.
 
 ## [1.0.0] - 2026-10-21
 
