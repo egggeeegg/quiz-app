@@ -13,14 +13,16 @@ export function findByUser(userId, filters = {}) {
   return rows;
 }
 export function record(userId, questionId, wrongAnswer, correctAnswer, examId) {
+  /* A null examId (instant check before submission) must not wipe the exam a
+     mistake was previously linked to; submit later fills it in. */
   return exec(`INSERT INTO user_mistakes (user_id, question_id, wrong_answer, correct_answer, exam_result_id) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(user_id, question_id) DO UPDATE SET
       wrong_answer = excluded.wrong_answer,
       correct_answer = excluded.correct_answer,
-      exam_result_id = excluded.exam_result_id,
+      exam_result_id = COALESCE(excluded.exam_result_id, exam_result_id),
       review_count = review_count + 1,
       last_reviewed_at = CURRENT_TIMESTAMP`,
-    [userId, questionId, wrongAnswer, correctAnswer, examId]);
+    [userId, questionId, wrongAnswer, correctAnswer, examId ?? null]);
 }
 export function incrementReview(userId, questionId) {
   exec("UPDATE user_mistakes SET review_count = review_count + 1, last_reviewed_at = CURRENT_TIMESTAMP WHERE user_id = ? AND question_id = ?", [userId, questionId]);

@@ -22,6 +22,17 @@ router.post("/generate", requireAuthOptional, (req, res) => {
   }
 });
 
+router.post("/check", requireAuth, (req, res) => {
+  try {
+    const { session_id, index, question_id, answer } = req.body || {};
+    const result = examService.checkAnswer(req.user.id, session_id, index, question_id, answer);
+    res.json(result);
+  } catch (e) {
+    console.error("[exams] 检查失败:", e.stack);
+    res.status(e.status || 500).json({ error: "检查失败: " + e.message });
+  }
+});
+
 router.post("/submit", requireAuth, (req, res) => {
   try {
     const { session_id, answers, exam_name } = req.body || {};

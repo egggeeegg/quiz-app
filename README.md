@@ -30,6 +30,7 @@
 
 - **随机组卷**：按题型分段抽取（60 单选 / 10 多选 / 20 判断，满分 100），也可按错题重练或智能组卷（一半错题 + 一半新题）。
 - **服务端判分**：正确答案不下发到浏览器；组卷时服务端签发 `sessionId` 并快照答案，交卷按快照复核，同一份试卷只能提交一次。导入或编辑题目不会改变进行中试卷的判分。
+- **单题检查与锁定**：练习时可逐题检查对错，不必一次做完再交卷。检查后该题立即锁定，不能再改答案；答错时马上写入错题集并显示正确答案，答对时只返回对错。交卷时已检查题按锁定答案判分，客户端无法把答错的题改成正确。
 - **题库管理**：多题库并存，支持 JSON / CSV / XLSX 导入，导入前 dry-run 校验、错误行定位，append / upsert / replace 三种模式，按批次回滚。
 - **错题本**：按试卷分组或按题目平铺查看，记录错误答案、正确答案、复习次数，可筛选、排序、批量标记复习。
 - **多用户**：邀请码注册、独立考试记录、管理员可踢下线、封禁设备、删除用户。
@@ -127,6 +128,7 @@ npm run dev                  # http://localhost:5173
 |---|---|---|---|
 | POST | `/api/auth/register` | 否 | 邀请码注册 |
 | POST | `/api/auth/login` | 否 | 登录 |
+| GET | `/api/auth/me` | 是 | 校验当前登录态，返回用户 id / username / role |
 | GET | `/api/questions` | 可选 | 题目列表，支持 `bank_id` / `bank_ids`；普通用户不返回答案 |
 | GET | `/api/questions/count` | 否 | 各题型数量，支持 `bank_id` / `bank_ids` |
 | GET | `/api/banks` | 否 | 题库列表与各题型数量（不下发答案） |
@@ -139,6 +141,7 @@ npm run dev                  # http://localhost:5173
 | GET | `/api/admin/template.csv` / `.xlsx` | 管理员 | 下载导入模板 |
 | GET | `/api/admin/banks/:id/export` | 管理员 | 导出题库 JSON/CSV |
 | POST | `/api/exams/generate` | 可选 | 组卷，返回 `{ questions, sessionId }`；`review` / `smart` 必须登录 |
+| POST | `/api/exams/check` | 是 | 单题检查并锁定，body 需带 `session_id`、`index`、`question_id` 与 `answer`；答错立即入错题集并返回正确答案，重复检查同一题返回 409 |
 | POST | `/api/exams/submit` | 是 | 交卷，body 需带 `session_id` 与 `answers` |
 | GET | `/api/exams/history` | 是 | 考试记录与每场错题 |
 | GET | `/api/mistakes` | 是 | 错题列表，支持 `days`、`min_review`、`sort` |
@@ -151,6 +154,7 @@ npm run dev                  # http://localhost:5173
 
 - **答案不下发**：`/api/questions` 与组卷响应都会剥离 `answer`；判分只认数据库。
 - **试卷会话**：`sessionId` 绑定用户、6 小时过期、只能提交一次，服务端重启后未提交的试卷失效。
+- **检查即锁定**：`POST /api/exams/check` 校验题号与试卷快照后记录锁定答案；已检查题不再接受改写，交卷时按锁定答案判分，重复检查返回 409。
 - **JWT**：7 天有效，带 `jti` 单会话校验；密钥强度不足直接拒绝启动。
 - **密码**：bcrypt 加盐哈希，数据库中不存明文。
 - **设备封禁**：基于 `X-Device-Id`（客户端生成并持久化），能挡住普通用户重登，但不是强安全边界，不要当作反作弊唯一手段。
@@ -163,7 +167,7 @@ cd backend
 npm test
 ```
 
-测试会创建临时数据库、导入示例题库、启动真实 HTTP 服务，覆盖注册/登录、答案脱敏、组卷、服务端判分、重放拒绝、错题刷新、题库导入与回滚、组卷快照判分、设备封禁、删除用户事务等 40 项断言。
+测试会创建临时数据库、导入示例题库、启动真实 HTTP 服务，覆盖注册/登录、答案脱敏、组卷、服务端判分、重放拒绝、错题刷新、单题检查与答案锁定、题库导入与回滚、组卷快照判分、设备封禁、删除用户事务等 51 项断言。
 
 ## 项目结构
 

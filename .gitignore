@@ -45,6 +45,9 @@ __pycache__/
 # Local agent data
 .workbuddy/
 
+# Local-only helper with machine-specific credentials
+start-local.bat
+
 # Legacy files kept for the private deployment, excluded from the public repo
 backend/src/auth.js
 backend/src/middleware/authOptional.js

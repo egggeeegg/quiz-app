@@ -17,6 +17,9 @@ export function useExamGenerator() {
       if (!qs.length && paperMode === "review") {
         state.questions = [];
         state.answers = {};
+        state.checks = {};
+        state.checking = false;
+        state.checkError = "";
         state.submitted = false;
         state.results = null;
         state.total = 0;
@@ -27,6 +30,9 @@ export function useExamGenerator() {
 
       state.questions = qs;
       state.answers = {};
+      state.checks = {};
+      state.checking = false;
+      state.checkError = "";
       state.submitted = false;
       state.results = null;
       state.currentIndex = 0;

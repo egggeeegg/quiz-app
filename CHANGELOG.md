@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- Per-question instant check via `POST /api/exams/check`: a question is judged against the session snapshot without consuming or regenerating the paper.
+- `GET /api/auth/me` for lightweight login-state validation before entering protected pages; expired or replaced tokens redirect to login.
+- Wrong answers found during practice enter the mistake book immediately, before the paper is submitted, and are linked to the exam result on submit.
+
+### Changed
+
+- Checking a question locks it: options cannot be changed afterwards, and the locked answer is used for grading at submit time.
+- The exam view shows per-question check results, the correct answer after a wrong check, and inline feedback for failed checks instead of browser alerts.
+- The mistake book groups unsubmitted check mistakes under a dedicated section and links them to the exam after submission.
+
+### Fixed
+
+- A stale JWT after a same-account login elsewhere no longer produced a confusing "no permission" error; the client now detects it and returns to login.
+
 ## [2.0.0] - 2026-10-22
 
 ### Added

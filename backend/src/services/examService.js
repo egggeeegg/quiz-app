@@ -40,6 +40,9 @@ function createSession(userId, questions) {
     items,
     createdAt: Date.now(),
     consumed: false,
+    /* Per-question check results: { [index]: { answer, correct } }. A checked
+       question is locked: it can be reviewed but never answered again. */
+    checked: {},
   });
   if (sessions.size > MAX_SESSIONS) {
     for (const key of sessions.keys()) {
@@ -179,6 +182,59 @@ function isCorrect(type, correctAnswer, userAnswer) {
   return userAnswer === correctAnswer;
 }
 
+/* Check one answer against the session snapshot without consuming or
+   regenerating the paper. Checking locks the question for good: a wrong
+   answer is written to the mistake book immediately and the question can
+   only be reviewed afterwards. */
+export function checkAnswer(userId, sessionId, index, questionId, rawAnswer) {
+  if (typeof sessionId !== "string" || !sessionId) throw httpError(400, "缺少试卷标识，请重新组卷");
+  const idx = Number(index);
+  if (!Number.isInteger(idx) || idx < 0) throw httpError(400, "题目序号不合法");
+
+  const s = sessions.get(sessionId);
+  if (!s) throw httpError(400, "试卷已失效，请重新组卷");
+  if (Date.now() - s.createdAt > SESSION_TTL) {
+    sessions.delete(sessionId);
+    throw httpError(400, "试卷已过期，请重新组卷");
+  }
+  if (s.consumed) throw httpError(409, "该试卷已提交，请重新组卷");
+  if (s.userId && s.userId !== userId) throw httpError(403, "无权检查该试卷");
+  if (!s.userId && userId) s.userId = userId;
+
+  if (!Array.isArray(s.items) || idx >= s.items.length) throw httpError(400, "题目不存在");
+  const item = s.items[idx];
+  if (!item) throw httpError(400, "该题无法检查");
+  if (questionId != null && Number(questionId) !== Number(item.id)) {
+    throw httpError(400, "题目与试卷不匹配，请重新组卷");
+  }
+
+  if (!s.checked) s.checked = {};
+  if (s.checked[idx]) throw httpError(409, "本题已检查过，不能重做");
+
+  const ua = typeof rawAnswer === "string" ? rawAnswer.trim().slice(0, 20).toUpperCase() : "";
+  const attempted = ua !== "" && item.hasOptions;
+  if (!attempted) return { index: idx, correct: false, attempted: false, locked: false };
+
+  const correct = isCorrect(item.type, item.answer || "", ua);
+  s.checked[idx] = { answer: ua, correct };
+
+  /* Wrong answers enter the mistake book right away. The paper is not graded
+     yet, so exam_result_id stays empty until submit links it to the exam. */
+  if (!correct && userId) {
+    mistakeModel.record(userId, item.id, ua, item.answer || "", null);
+  }
+
+  return {
+    index: idx,
+    correct,
+    attempted: true,
+    locked: true,
+    /* Once locked the answer cannot be changed, so revealing the key is safe
+       and lets the user review the question they just got wrong. */
+    correctAnswer: correct ? "" : (item.answer || ""),
+  };
+}
+
 export function submitExam(userId, sessionId, answers, examName) {
   if (typeof sessionId !== "string" || !sessionId) throw httpError(400, "缺少试卷标识，请重新组卷");
   if (!answers || typeof answers !== "object") throw httpError(400, "缺少答案数据");
@@ -196,7 +252,10 @@ export function submitExam(userId, sessionId, answers, examName) {
       graded.push({ index: i, correct: false, points: 0, attempted: false, skipped: true, type: "", answer: "" });
       continue;
     }
-    const raw = answers[i];
+    /* A question that was checked is locked to the checked answer: ignore any
+       later edit sent by the client so a wrong answer can never turn right. */
+    const locked = session.checked && session.checked[i];
+    const raw = locked ? locked.answer : answers[i];
     const ua = typeof raw === "string" ? raw.trim().slice(0, 20).toUpperCase() : "";
     const attempted = ua !== "" && item.hasOptions;
     const correctAnswer = item.answer || "";

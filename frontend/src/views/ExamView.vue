@@ -82,9 +82,13 @@
           :userAnswer="state.answers[state.currentIndex] || ''"
           :submitted="state.submitted"
           :result="currentResult"
+          :checked="state.checks[state.currentIndex] || null"
+          :checking="state.checking"
+          :checkError="state.checkError"
           :SCORING="SCORING"
           @select="selectOption"
           @toggle="toggleMulti"
+          @check="checkCurrent(state.currentIndex)"
           @prev="prevQuestion"
           @next="nextQuestion"
         />
@@ -133,7 +137,7 @@ const isReviewMode = computed(() => examMode === "review");
 const isSmartMode = computed(() => examMode === "smart");
 const { state, answeredCount, progressPct } = useExamStore();
 const { startExam } = useExamGenerator();
-const { selectOption, toggleMulti, submitExam } = useAnswerSubmit();
+const { selectOption, toggleMulti, checkCurrent, submitExam } = useAnswerSubmit();
 const { exportDocx } = useDocxExport();
 const { prevQuestion, nextQuestion, jumpTo } = useExamNavigation();
 

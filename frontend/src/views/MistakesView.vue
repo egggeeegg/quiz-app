@@ -15,16 +15,16 @@
     <!-- ========== Grouped mode (by exam session) ========== -->
     <template v-if="viewMode === 'grouped'">
       <div v-if="loading" class="card" style="text-align:center;padding:60px"><p>加载中...</p></div>
-      <template v-else-if="exams.length === 0">
+      <template v-else-if="groups.length === 0">
         <div class="card" style="text-align:center;padding:60px;color:var(--text-muted)">
           <h3 style="margin-bottom:8px;color:var(--text)">暂无错题记录</h3>
-          <p>完成考试并提交后，答错的题目会自动记录到这里</p>
+          <p>做题时检查答错，或完成考试并提交后，答错的题目会自动记录到这里</p>
           <router-link to="/exam" class="btn btn-primary" style="margin-top:16px;display:inline-flex">去考试</router-link>
         </div>
       </template>
-      <div v-else v-for="exam in exams" :key="exam.id" class="card exam-group">
+      <div v-else v-for="exam in groups" :key="exam.id" class="card exam-group">
         <div class="exam-header">
-          <strong>📄 {{ exam.name || '未命名试卷' }} &middot; {{ formatDate(exam.created_at) }}</strong>
+          <strong>📄 {{ exam.name || '未命名试卷' }}<template v-if="exam.created_at"> &middot; {{ formatDate(exam.created_at) }}</template></strong>
           <span v-if="exam.mistakeCount > 0" class="badge">{{ exam.mistakeCount }} 道错题</span>
         </div>
         <div v-if="exam.mistakes && exam.mistakes.length > 0">
@@ -120,11 +120,12 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import api from "../api/index.js";
 
 const viewMode = ref("grouped");
 const exams = ref([]);
+const unlinkedMistakes = ref([]);
 const mistakes = ref([]);
 const loading = ref(false);
 const filterDays = ref("");
@@ -132,12 +133,28 @@ const filterReview = ref("");
 const sortMode = ref("latest");
 const batchReviewing = ref(false);
 
+/* 按试卷视图：先放未关联到试卷的错题（练习中检查答错、尚未交卷的），再放历史试卷 */
+const groups = computed(() => {
+  const list = [];
+  if (unlinkedMistakes.value.length) {
+    list.push({
+      id: "unlinked",
+      name: "练习中检查答错（未交卷）",
+      created_at: null,
+      mistakes: unlinkedMistakes.value,
+      mistakeCount: unlinkedMistakes.value.length,
+    });
+  }
+  return list.concat(exams.value);
+});
+
 async function loadExamHistory() {
   loading.value = true;
   try {
-    const res = await api.get("/exams/history");
-    /* Debug: log raw exam data to verify types */
-    console.log("[MistakesView] /exams/history raw response:", JSON.stringify(res.data, null, 2));
+    const [res, allMistakes] = await Promise.all([
+      api.get("/exams/history"),
+      api.get("/mistakes"),
+    ]);
     /* Defensive: normalize exam.id to Number for type consistency */
     res.data.forEach(exam => {
       exam.id = Number(exam.id);
@@ -152,6 +169,8 @@ async function loadExamHistory() {
       }
     });
     exams.value = res.data;
+    /* 检查答错时还没交卷，exam_result_id 为空，单独归为一组 */
+    unlinkedMistakes.value = (allMistakes.data || []).filter(m => m.exam_result_id == null);
   } catch (e) {
     console.error("[MistakesView] loadExamHistory error:", e);
     alert("加载试卷历史失败: " + (e.response?.data?.error || e.message));
@@ -199,6 +218,8 @@ async function reviewMistake(questionId) {
       const em = (exam.mistakes || []).find(x => x.question_id === questionId);
       if (em) { em.review_count++; em._reviewing = true; }
     }
+    const um = unlinkedMistakes.value.find(x => x.question_id === questionId);
+    if (um) { um.review_count++; um.last_reviewed_at = new Date().toISOString(); um._reviewing = true; }
   } catch (e) {
     alert("更新失败: " + (e.response?.data?.error || e.message));
   }

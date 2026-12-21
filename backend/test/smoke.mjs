@@ -164,6 +164,43 @@ async function main() {
     const reviewAnon = await request("POST", "/api/exams/generate", { body: { mode: "review" }, device: "DEV-ANON" });
     check("review mode requires auth", reviewAnon.status === 401);
 
+    console.log("[5.5/9] single-question check");
+    const checkQ = questions[0];
+    const checkRight = answerMap.get(checkQ.id)?.answer || "";
+    const checkWrong = checkQ.type === "判断" ? (checkRight === "对" ? "错" : "对") : (checkRight === "A" ? "B" : "A");
+    const chkWrong = await request("POST", "/api/exams/check", {
+      token: userToken, device: "DEV-USER",
+      body: { session_id: paper.data.sessionId, index: 0, question_id: checkQ.id, answer: checkWrong },
+    });
+    check("wrong answer flagged incorrect", chkWrong.status === 200 && chkWrong.data.correct === false, JSON.stringify(chkWrong.data));
+    check("wrong check reveals the key", chkWrong.data.correctAnswer === checkRight, JSON.stringify(chkWrong.data));
+    check("checked question is locked", chkWrong.data.locked === true);
+
+    const chkAgain = await request("POST", "/api/exams/check", {
+      token: userToken, device: "DEV-USER",
+      body: { session_id: paper.data.sessionId, index: 0, question_id: checkQ.id, answer: checkRight },
+    });
+    check("checked question cannot be redone", chkAgain.status === 409, String(chkAgain.status));
+
+    const earlyMistake = (await request("GET", "/api/mistakes", { token: userToken, device: "DEV-USER" }))
+      .data.find((m) => m.question_id === checkQ.id);
+    check("wrong check enters mistake book immediately", !!earlyMistake && earlyMistake.wrong_answer === checkWrong, JSON.stringify(earlyMistake));
+
+    const checkQ2 = questions[1];
+    const checkRight2 = answerMap.get(checkQ2.id)?.answer || "";
+    const chkRight = await request("POST", "/api/exams/check", {
+      token: userToken, device: "DEV-USER",
+      body: { session_id: paper.data.sessionId, index: 1, question_id: checkQ2.id, answer: checkRight2 },
+    });
+    check("right answer flagged correct", chkRight.status === 200 && chkRight.data.correct === true, JSON.stringify(chkRight.data));
+    check("correct check hides the key", chkRight.data.correctAnswer === "");
+    check("check leaves the paper open", chkRight.data.index === 1 && !("correctAnswers" in chkRight.data));
+    const chkTamper = await request("POST", "/api/exams/check", {
+      token: userToken, device: "DEV-USER",
+      body: { session_id: paper.data.sessionId, index: 2, question_id: questions[2].id + 999999, answer: "A" },
+    });
+    check("mismatched question id rejected", chkTamper.status === 400, String(chkTamper.status));
+
     console.log("[6/9] grading");
     const answers = {};
     let expected = 0;
@@ -172,12 +209,15 @@ async function main() {
       if (i < 10) { answers[i] = right; expected += 1; }
       else if (i < 15) { answers[i] = right === "A" ? "B" : "A"; }
     });
+    /* index 0 was checked wrong: the locked answer must override the correct one sent here */
+    expected -= 1;
     const submit = await request("POST", "/api/exams/submit", {
       token: userToken,
       device: "DEV-USER",
       body: { session_id: paper.data.sessionId, answers },
     });
     check("submit accepted", submit.status === 200, JSON.stringify(submit.data));
+    check("locked wrong answer cannot be corrected at submit", submit.data.details?.[0]?.correct === false);
     check(`server score is ${expected}`, submit.data.totalScore === expected, String(submit.data.totalScore));
     check("answers returned only after grading", submit.data.correctAnswers?.length === 90);
 
@@ -197,7 +237,8 @@ async function main() {
 
     console.log("[7/9] mistakes");
     const mistakes = await request("GET", "/api/mistakes", { token: userToken, device: "DEV-USER" });
-    check("5 wrong answers recorded", mistakes.data.length === 5, String(mistakes.data.length));
+    check("6 wrong answers recorded", mistakes.data.length === 6, String(mistakes.data.length));
+    check("checked mistake linked to exam on submit", mistakes.data.find((m) => m.question_id === checkQ.id)?.exam_result_id != null);
     const target = mistakes.data[0];
 
     const review = await request("POST", "/api/exams/generate", {
@@ -205,7 +246,7 @@ async function main() {
       device: "DEV-USER",
       body: { mode: "review" },
     });
-    check("review paper built from mistakes", (review.data.questions || []).length === 5);
+    check("review paper built from mistakes", (review.data.questions || []).length === 6);
     const index = review.data.questions.findIndex((q) => q.id === target.question_id);
     const newWrong = target.correct_answer === "A" ? "B" : "A";
     const reviewSubmit = await request("POST", "/api/exams/submit", {

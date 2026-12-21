@@ -5,6 +5,8 @@ import api from "../api/index.js";
 const state = reactive({
   questions: [], answers: {}, submitted: false, results: null,
   currentIndex: 0, total: 0, loading: false,
+  /* Per-question instant check results: { [index]: { correct, answer } } */
+  checks: {}, checking: false, checkError: "",
   /* sessionId identifies the paper on the server; grading is server-side. */
   sessionId: null, examId: null, examName: "",
 });
